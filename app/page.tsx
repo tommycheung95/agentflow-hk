@@ -3,21 +3,23 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { 
-  MessageSquare, Users, TrendingUp, Bell, Phone, Home, User, Bot, Send, Sparkles, Loader2
+  MessageSquare, Users, TrendingUp, Bell, Phone, Home, User, Bot, Send, Sparkles, Loader2, Copy, Check, LogOut
 } from 'lucide-react';
+import { useRouter } from 'next/navigation'; // ✨ 用來跳轉頁面
 
 export default function Dashboard() {
+  const router = useRouter(); // ✨ 初始化 Router
   const [leads, setLeads] = useState<any[]>([]);
   const [selectedLead, setSelectedLead] = useState<any>(null);
   const [messages, setMessages] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   
   const [inputText, setInputText] = useState("");
-  // ✨ 新增：AI 是否正在思考中
   const [isAiThinking, setIsAiThinking] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // 1. 初始載入 (這部分不變)
+  // 1. 初始載入
   useEffect(() => {
     const fetchLeads = async () => {
       try {
@@ -44,6 +46,16 @@ export default function Dashboard() {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
+  // ✨ 新增：登出功能
+  const handleLogout = async () => {
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+      alert("登出失敗：" + error.message);
+    } else {
+      window.location.href = '/login'; // 登出後踢回登入頁
+    }
+  };
+
   const handleSelectLead = async (lead: any) => {
     setSelectedLead(lead);
     setMessages([]); 
@@ -62,7 +74,6 @@ export default function Dashboard() {
     const tempText = inputText;
     setInputText(""); 
 
-    // 儲存到 Supabase
     const { data, error } = await supabase
       .from('messages')
       .insert({
@@ -82,18 +93,15 @@ export default function Dashboard() {
     }
   };
 
-  // ✨ 新增：呼叫 AI 產生建議回覆
-const generateAiReply = async () => {
+  const generateAiReply = async () => {
     if (!selectedLead || messages.length === 0) return;
     
     setIsAiThinking(true);
     try {
-      // 1. 呼叫 Gemini API
-      const response = await fetch('/api/gemini', {
+      const response = await fetch('/api/chat/user-message', { // 這裡應該用回你之前的 AI API 路徑，假設是 /api/gemini
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          // 傳送最近 5 句對話給 AI 作為上下文
           history: messages.slice(-5) 
         })
       });
@@ -101,23 +109,19 @@ const generateAiReply = async () => {
       const data = await response.json();
       
       if (data.reply) {
-        // 2. 動作 A: 把 AI 的建議直接填入「輸入框」，方便 Agent 修改
         setInputText(data.reply); 
 
-        // 3. 動作 B: 同時把這條建議存入 Supabase，標記為 'bot'
-        // 這樣畫面就會立刻多出一個藍色的氣泡
         const { data: insertedMsg, error } = await supabase
           .from('messages')
           .insert({
             lead_id: selectedLead.id,
-            role: 'bot', // ✨ 這裡我們用 'bot' 來區分這是 AI 的建議草稿
+            role: 'bot',
             content: data.reply
           })
           .select()
-          .single(); // .single() 確保回傳單一物件
+          .single();
 
         if (!error && insertedMsg) {
-          // 4. 更新前端畫面，讓氣泡立刻彈出來
           setMessages((prev) => [...prev, insertedMsg]);
         }
       }
@@ -129,6 +133,12 @@ const generateAiReply = async () => {
     }
   };
 
+  const handleCopy = (text: string, id: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 2000);
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter') sendMessage();
   };
@@ -136,7 +146,7 @@ const generateAiReply = async () => {
   return (
     <div className="min-h-screen bg-slate-50 flex text-slate-900 font-sans">
       
-      {/* Sidebar (不變) */}
+      {/* Sidebar */}
       <aside className="w-64 bg-white border-r border-slate-200 hidden md:flex flex-col">
         <div className="p-6 border-b border-slate-100">
           <h1 className="text-2xl font-bold text-blue-600 flex items-center gap-2">
@@ -151,11 +161,19 @@ const generateAiReply = async () => {
             <Users size={20} /> <span className="text-sm">客戶列表</span>
           </div>
           <a href="/admin" className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-slate-600 hover:bg-slate-50 transition">
-    <Home size={20} /> <span className="text-sm">樓盤庫存</span>
-  </a>
+            <Home size={20} /> <span className="text-sm">樓盤庫存</span>
+          </a>
+        </nav>
 
-</nav>
-
+        {/* ✨ Sidebar 底部：登出按鈕 */}
+        <div className="p-4 border-t border-slate-100">
+          <button 
+            onClick={handleLogout}
+            className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-red-600 hover:bg-red-50 transition w-full"
+          >
+            <LogOut size={20} /> <span className="text-sm font-medium">登出系統</span>
+          </button>
+        </div>
       </aside>
 
       {/* Main Content */}
@@ -169,7 +187,7 @@ const generateAiReply = async () => {
 
         <div className="flex-1 flex overflow-hidden p-6 gap-6">
           
-          {/* 左邊：客戶列表 (不變) */}
+          {/* 左邊：客戶列表 */}
           <div className="w-1/3 bg-white rounded-xl border border-slate-200 shadow-sm flex flex-col overflow-hidden">
             <div className="p-4 border-b border-slate-100 font-semibold bg-slate-50">客戶列表</div>
             <div className="flex-1 overflow-y-auto">
@@ -206,52 +224,51 @@ const generateAiReply = async () => {
                 </div>
 
                 {/* 對話區域 */}
-               <div className="flex-1 p-6 bg-slate-50 overflow-y-auto space-y-4">
-  {messages.map((msg) => {
-    // 判斷是否靠右 (Agent 或 Bot 都靠右)
-    const isMe = msg.role === 'agent' || msg.role === 'bot';
-    
-    return (
-      <div key={msg.id} className={`flex gap-3 ${isMe ? 'flex-row-reverse' : ''}`}>
-        
-        {/* 1. 頭像 (Avatar) */}
-        <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
-          msg.role === 'user' ? 'bg-green-100 text-green-700' : 
-          msg.role === 'agent' ? 'bg-purple-100 text-purple-700' : 
-          'bg-slate-200 text-slate-600' // Bot 用灰色頭像
-        }`}>
-          {msg.role === 'user' ? <User size={14}/> : 
-           msg.role === 'agent' ? 'ME' : 
-           <Sparkles size={14}/>} {/* Bot 用閃亮圖標 */}
-        </div>
+                <div className="flex-1 p-6 bg-slate-50 overflow-y-auto space-y-4">
+                  {messages.map((msg) => {
+                    const isMe = msg.role === 'agent' || msg.role === 'bot';
+                    return (
+                      <div key={msg.id} className={`flex gap-3 ${isMe ? 'flex-row-reverse' : ''}`}>
+                        <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+                          msg.role === 'user' ? 'bg-green-100 text-green-700' : 
+                          msg.role === 'agent' ? 'bg-purple-100 text-purple-700' : 
+                          'bg-slate-200 text-slate-600'
+                        }`}>
+                          {msg.role === 'user' ? <User size={14}/> : 
+                           msg.role === 'agent' ? 'ME' : 
+                           <Sparkles size={14}/>}
+                        </div>
 
-        {/* 2. 氣泡 (Bubble) - 你的代碼整合在這裡 */}
-        <div className={`p-3 rounded-2xl shadow-sm max-w-[80%] text-sm leading-relaxed ${
-          msg.role === 'user' 
-            ? 'bg-green-50 text-green-900 border border-green-100 rounded-tl-none' // 客人：左上角尖
-            : msg.role === 'agent' 
-              ? 'bg-purple-100 text-purple-900 border border-purple-200 rounded-tr-none' // Agent：右上角尖
-              : 'bg-white text-slate-600 border border-slate-300 rounded-tr-none border-dashed' // Bot：虛線框 + 右上角尖
-        }`}>
-          
-          {/* Bot 專用標籤 */}
-          {msg.role === 'bot' && (
-            <span className="flex items-center gap-1 text-[10px] text-blue-500 font-bold mb-1">
-              <Sparkles size={10} /> AI 建議:
-            </span>
-          )}
-          
-          {msg.content}
-          
-          <div className="text-[10px] opacity-50 mt-1 text-right">
-            {new Date(msg.created_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
-          </div>
-        </div>
-      </div>
-    );
-  })}
-  <div ref={messagesEndRef} />
-</div>
+                        <div className={`p-3 rounded-2xl shadow-sm max-w-[80%] text-sm leading-relaxed ${
+                          msg.role === 'user' 
+                            ? 'bg-green-50 text-green-900 border border-green-100 rounded-tl-none' 
+                            : msg.role === 'agent' 
+                              ? 'bg-purple-100 text-purple-900 border border-purple-200 rounded-tr-none'
+                              : 'bg-white text-slate-600 border border-slate-300 rounded-tr-none border-dashed'
+                        }`}>
+                          {msg.role === 'bot' && (
+                            <div className="flex justify-between items-start mb-1">
+                              <span className="flex items-center gap-1 text-[10px] text-blue-500 font-bold">
+                                <Sparkles size={10} /> AI 建議:
+                              </span>
+                              
+                              <button 
+                                onClick={() => handleCopy(msg.content, msg.id)}
+                                className="text-slate-400 hover:text-blue-600 transition"
+                                title="複製回覆"
+                              >
+                                {copiedId === msg.id ? <Check size={12} className="text-green-500"/> : <Copy size={12}/>}
+                              </button>
+                            </div>
+                          )}
+                          
+                          {msg.content}
+                        </div>
+                      </div>
+                    );
+                  })}
+                  <div ref={messagesEndRef} />
+                </div>
 
                 {/* 輸入區域 */}
                 <div className="p-4 bg-white border-t border-slate-100">
