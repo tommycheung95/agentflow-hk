@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense } from 'react'; // 👈 1. 引入 Suspense
 
-// 👈 2. 把原本的內容拆出來，變成一個獨立組件
+// 👈 2. 把原本讀取 searchParams 的內容拆出來，變成一個獨立組件
 function ErrorContent() {
   const searchParams = useSearchParams();
   const error = searchParams.get('error');
@@ -29,11 +29,11 @@ function ErrorContent() {
   );
 }
 
-// 👈 3. 主頁面只負責顯示背景和 Suspense
+// 👈 3. 主頁面只負責顯示背景和 Suspense 邊界
 export default function AuthErrorPage() {
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 p-4">
-      {/* 這裡加 Suspense，fallback 是載入時顯示的東西 */}
+      {/* 這裡加 Suspense，fallback 是載入參數時顯示的暫位符 */}
       <Suspense fallback={<div>載入錯誤訊息中...</div>}>
         <ErrorContent />
       </Suspense>
