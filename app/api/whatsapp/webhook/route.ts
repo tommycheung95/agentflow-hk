@@ -112,7 +112,7 @@ export async function POST(req: Request) {
 
     // --- D. Gemini 思考 (✨ 修復重點：改用 stable 版本) ---
     // 如果 gemini-1.5-flash-latest 還是不行，請改用 "gemini-pro"
-    const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash-latest" });
+    const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
 
     const prompt = `
       你是地產代理 AgentFlow。
