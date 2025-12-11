@@ -30,38 +30,43 @@ export async function GET(req: Request) {
 // 2. POST: 接收 WhatsApp 訊息 -> 存入 Supabase -> AI 回覆
 export async function POST(req: Request) {
   try {
-    const body = await req.json();
+    console.log("🔥 [DEBUG] POST請求到達！正在讀取 Body...");
 
-    // 解析 WhatsApp 的複雜 JSON 結構
+    const body = await req.json();
+    
+    // 檢查是不是 WhatsApp 的測試用狀態更新 (Status Update)，如果是就忽略
     const entry = body.entry?.[0];
     const change = entry?.changes?.[0];
     const value = change?.value;
     const message = value?.messages?.[0];
 
-    // 如果不是訊息 (可能是已讀通知等)，直接忽略
-    if (!message || message.type !== 'text') {
-      return NextResponse.json({ status: "ignored" });
+    if (!message) {
+      // 這是正常的，Meta 會一直發送 "已讀"、"已送達" 的通知，我們只需忽略
+      return NextResponse.json({ status: "ignored_status_update" });
     }
 
-    const from = message.from; // 客人電話 (例如 "85291234567")
-    const text = message.text.body; // 客人說的話
+    if (message.type !== 'text') {
+      console.log(`⚠️ [DEBUG] 收到非文字訊息: ${message.type}`);
+      return NextResponse.json({ status: "ignored_non_text" });
+    }
+
+    const from = message.from; // 客人電話
+    const text = message.text.body; // 客人訊息
     const userName = value?.contacts?.[0]?.profile?.name || "WhatsApp 客人";
 
-    console.log(`收到 WhatsApp: ${from} 說: ${text}`);
+    console.log(`✅ [DEBUG] 收到訊息！來自: ${from}, 內容: ${text}`);
 
     // --- A. 處理 Lead (找舊客 or 開新客) ---
     let leadId: string | null = null;
-    let currentName = userName;
 
     const { data: existingLeads } = await supabase
       .from("leads")
-      .select("id, name")
+      .select("id")
       .eq("phone", from)
       .limit(1);
 
     if (existingLeads && existingLeads.length > 0) {
       leadId = existingLeads[0].id;
-      currentName = existingLeads[0].name; // 用回資料庫的名字
     } else {
       const { data: newLead, error } = await supabase
         .from("leads")
@@ -105,8 +110,10 @@ export async function POST(req: Request) {
     
     const historyText = history?.map(m => `${m.role}: ${m.content}`).join("\n");
 
-    // --- D. Gemini 思考 ---
-    const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+    // --- D. Gemini 思考 (✨ 修復重點：改用 stable 版本) ---
+    // 如果 gemini-1.5-flash-latest 還是不行，請改用 "gemini-pro"
+    const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash-latest" });
+
     const prompt = `
       你是地產代理 AgentFlow。
       樓盤庫存：\n${propertyList}
@@ -119,6 +126,8 @@ export async function POST(req: Request) {
     const result = await model.generateContent(prompt);
     const aiReply = result.response.text();
 
+    console.log(`🤖 [AI 回覆]: ${aiReply}`);
+
     // --- E. 存入 Bot 訊息 ---
     await supabase.from("messages").insert({
       lead_id: leadId,
@@ -126,7 +135,7 @@ export async function POST(req: Request) {
       content: aiReply,
     });
 
-    // --- F. 發送回 WhatsApp (最關鍵一步) ---
+    // --- F. 發送回 WhatsApp ---
     const whatsappRes = await fetch(
       `https://graph.facebook.com/v21.0/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`,
       {
@@ -144,13 +153,15 @@ export async function POST(req: Request) {
     );
 
     if (!whatsappRes.ok) {
-      console.error("WhatsApp 發送失敗:", await whatsappRes.text());
+      const errText = await whatsappRes.text();
+      console.error("❌ WhatsApp 發送失敗:", errText);
+      throw new Error(`WhatsApp API Error: ${errText}`);
     }
 
     return NextResponse.json({ status: "ok" });
 
-  } catch (err) {
-    console.error("Webhook Error:", err);
-    return NextResponse.json({ status: "error" }, { status: 500 });
+  } catch (err: any) {
+    console.error("❌ [CRITICAL ERROR] 系統崩潰:", err);
+    return NextResponse.json({ status: "error", message: err.message }, { status: 500 });
   }
 }
